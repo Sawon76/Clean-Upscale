@@ -432,14 +432,10 @@ function MainApp() {
         }
       }
 
-      const requestConfig: any = mode !== 'clean'
-        ? { imageConfig: { imageSize: quality } }
-        : {};
-
       const response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-image-preview',
         contents: { parts },
-        ...(mode !== 'clean' ? { config: requestConfig } : {}),
+        ...(mode !== 'clean' ? { config: { imageConfig: { imageSize: quality } } } : {}),
       });
 
       let foundImage = false;
@@ -524,7 +520,7 @@ function MainApp() {
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-xl px-4 py-2.5">
                     <span className="flex-1 text-sm text-zinc-400 font-mono tracking-widest">
-                      {savedApiKey.slice(0, 6)}{'•'.repeat(20)}
+                      {savedApiKey.slice(0, 6)}{'•'.repeat(Math.min(savedApiKey.length - 6, 20))}
                     </span>
                   </div>
                   <button
