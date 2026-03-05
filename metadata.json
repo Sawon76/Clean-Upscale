@@ -1,0 +1,5 @@
+{
+  "name": "Clean & Upscale",
+  "description": "Remove watermarks from images and upscale them to 1K, 2K, or 4K quality using Gemini 3.1 Flash Image Preview.",
+  "requestFramePermissions": []
+}
