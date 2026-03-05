@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Upload, Image as ImageIcon, Loader2, Download, AlertCircle, Key, Brush } from 'lucide-react';
+import { Upload, Image as ImageIcon, Loader2, Download, AlertCircle, Key, Brush, Check, X, Scissors, Wand2, Sparkles } from 'lucide-react';
 import { GoogleGenAI } from '@google/genai';
 
 declare global {
@@ -11,6 +11,9 @@ declare global {
   }
 }
 
+const LOCAL_STORAGE_KEY = 'gemini_api_key';
+type ActionMode = 'clean' | 'upscale' | 'both';
+
 export default function App() {
   const [apiKeySelected, setApiKeySelected] = useState<boolean>(false);
   const [isCheckingKey, setIsCheckingKey] = useState<boolean>(true);
@@ -20,6 +23,21 @@ export default function App() {
   }, []);
 
   const checkApiKey = async () => {
+    // Check localStorage first
+    const localKey = localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (localKey) {
+      setApiKeySelected(true);
+      setIsCheckingKey(false);
+      return;
+    }
+
+    // Check process.env
+    if (process.env.API_KEY || process.env.GEMINI_API_KEY) {
+      setApiKeySelected(true);
+      setIsCheckingKey(false);
+      return;
+    }
+
     try {
       if (window.aistudio && window.aistudio.hasSelectedApiKey) {
         const hasKey = await window.aistudio.hasSelectedApiKey();
@@ -70,12 +88,28 @@ export default function App() {
           <p className="text-zinc-400 mb-8 leading-relaxed">
             This application uses the Gemini 3.1 Flash Image model for high-quality upscaling, which requires a paid Google Cloud API key.
           </p>
-          <button
-            onClick={handleSelectKey}
-            className="w-full bg-white text-black hover:bg-zinc-200 font-medium py-3 px-4 rounded-xl transition-colors duration-200"
-          >
-            Select API Key
-          </button>
+
+          <ApiKeySetup onKeySaved={() => setApiKeySelected(true)} />
+
+          {window.aistudio && (
+            <>
+              <div className="relative my-6">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-zinc-800"></div>
+                </div>
+                <div className="relative flex justify-center text-sm">
+                  <span className="bg-zinc-900 px-4 text-zinc-500">or</span>
+                </div>
+              </div>
+              <button
+                onClick={handleSelectKey}
+                className="w-full bg-zinc-800 text-white hover:bg-zinc-700 font-medium py-3 px-4 rounded-xl transition-colors duration-200"
+              >
+                Select via AI Studio
+              </button>
+            </>
+          )}
+
           <p className="mt-6 text-xs text-zinc-500">
             <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" rel="noreferrer" className="underline hover:text-zinc-400">
               Learn more about billing
@@ -87,6 +121,45 @@ export default function App() {
   }
 
   return <MainApp />;
+}
+
+function ApiKeySetup({ onKeySaved }: { onKeySaved?: () => void }) {
+  const [inputValue, setInputValue] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  const handleSave = () => {
+    const trimmed = inputValue.trim();
+    if (!trimmed) return;
+    localStorage.setItem(LOCAL_STORAGE_KEY, trimmed);
+    setSaved(true);
+    onKeySaved?.();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') handleSave();
+  };
+
+  return (
+    <div className="space-y-3 text-left">
+      <div className="flex gap-2">
+        <input
+          type="password"
+          value={inputValue}
+          onChange={(e) => { setInputValue(e.target.value); setSaved(false); }}
+          onKeyDown={handleKeyDown}
+          placeholder="Paste your Gemini API key..."
+          className="flex-1 bg-zinc-800 border border-zinc-700 text-white placeholder-zinc-500 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-zinc-500"
+        />
+        <button
+          onClick={handleSave}
+          disabled={!inputValue.trim()}
+          className="bg-white text-black hover:bg-zinc-200 disabled:bg-zinc-800 disabled:text-zinc-600 font-medium px-4 py-3 rounded-xl transition-colors duration-200 text-sm whitespace-nowrap flex items-center gap-1.5"
+        >
+          {saved ? <><Check className="w-4 h-4" /> Saved!</> : 'Save Key'}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function MainApp() {
@@ -103,10 +176,42 @@ function MainApp() {
   const [imageDimensions, setImageDimensions] = useState({ width: 0, height: 0 });
   const [isHoveringCanvas, setIsHoveringCanvas] = useState(false);
 
+  // API key management
+  const [savedApiKey, setSavedApiKey] = useState<string | null>(null);
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [apiKeyVisible, setApiKeyVisible] = useState(false);
+  const [apiKeySavedFeedback, setApiKeySavedFeedback] = useState(false);
+
+  // Action mode
+  const [actionMode, setActionMode] = useState<ActionMode>('both');
+  const [lastActionMode, setLastActionMode] = useState<ActionMode>('both');
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const isDrawingRef = useRef(false);
   const lastPos = useRef<{x: number, y: number} | null>(null);
+
+  useEffect(() => {
+    const key = localStorage.getItem(LOCAL_STORAGE_KEY);
+    setSavedApiKey(key);
+  }, []);
+
+  const handleSaveApiKey = () => {
+    const trimmed = apiKeyInput.trim();
+    if (!trimmed) return;
+    localStorage.setItem(LOCAL_STORAGE_KEY, trimmed);
+    setSavedApiKey(trimmed);
+    setApiKeyInput('');
+    setApiKeySavedFeedback(true);
+    setTimeout(() => setApiKeySavedFeedback(false), 2000);
+  };
+
+  const handleClearApiKey = () => {
+    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    setSavedApiKey(null);
+    setApiKeyInput('');
+    setApiKeySavedFeedback(false);
+  };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -255,19 +360,21 @@ function MainApp() {
     });
   };
 
-  const handleProcess = async () => {
+  const handleProcess = async (mode: ActionMode) => {
     if (!selectedFile) return;
 
     setIsProcessing(true);
     setError(null);
+    setLastActionMode(mode);
 
     try {
       const base64Data = await fileToBase64(selectedFile);
       
-      const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
+      // Priority: localStorage > process.env > window.aistudio (handled via process.env)
+      const apiKey = localStorage.getItem(LOCAL_STORAGE_KEY) || process.env.API_KEY || process.env.GEMINI_API_KEY;
       
       if (!apiKey) {
-        throw new Error("API key not found. Please ensure you have selected a valid API key.");
+        throw new Error("API key not found. Please add your Gemini API key in the settings panel.");
       }
 
       const ai = new GoogleGenAI({ apiKey });
@@ -281,33 +388,54 @@ function MainApp() {
         }
       ];
 
-      if (hasMask) {
-        const maskBase64 = getMaskBase64();
-        if (maskBase64) {
+      if (mode === 'clean') {
+        // Clean only — watermark removal, no upscaling
+        if (hasMask) {
+          const maskBase64 = getMaskBase64();
+          if (maskBase64) {
+            parts.push({
+              inlineData: { data: maskBase64, mimeType: 'image/png' }
+            });
+            parts.push({
+              text: 'The second image is a black and white mask. Remove the watermark, text, or logo from the areas indicated by white in the mask. Preserve the original image dimensions, resolution, and quality exactly as-is.'
+            });
+          }
+        } else {
           parts.push({
-            inlineData: {
-              data: maskBase64,
-              mimeType: 'image/png',
-            }
-          });
-          parts.push({
-            text: 'The second image is a black and white mask. Remove the watermark, text, or logo from the areas indicated by white in the mask. Upscale and enhance the image quality, preserving the original subject and composition.'
+            text: 'Remove any watermarks, text overlays, or logos from this image. Preserve the original subject, composition, dimensions, and image quality exactly as-is. Do not upscale or alter the resolution.'
           });
         }
-      } else {
+      } else if (mode === 'upscale') {
+        // Upscale only — no watermark removal
         parts.push({
-          text: 'Remove any watermarks, text overlays, or logos from this image. Upscale and enhance the image quality, preserving the original subject and composition.'
+          text: `Upscale and enhance this image to ${quality} resolution. Improve sharpness, clarity, and fine detail while faithfully preserving the original content, colors, and composition. Do not remove or add any elements.`
         });
+      } else {
+        // Both: clean + upscale (original behavior)
+        if (hasMask) {
+          const maskBase64 = getMaskBase64();
+          if (maskBase64) {
+            parts.push({
+              inlineData: {
+                data: maskBase64,
+                mimeType: 'image/png',
+              }
+            });
+            parts.push({
+              text: 'The second image is a black and white mask. Remove the watermark, text, or logo from the areas indicated by white in the mask. Upscale and enhance the image quality, preserving the original subject and composition.'
+            });
+          }
+        } else {
+          parts.push({
+            text: 'Remove any watermarks, text overlays, or logos from this image. Upscale and enhance the image quality, preserving the original subject and composition.'
+          });
+        }
       }
 
       const response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-image-preview',
         contents: { parts },
-        config: {
-          imageConfig: {
-            imageSize: quality
-          }
-        },
+        ...(mode !== 'clean' ? { config: { imageConfig: { imageSize: quality } } } : {}),
       });
 
       let foundImage = false;
@@ -344,12 +472,19 @@ function MainApp() {
     if (resultImage) {
       const a = document.createElement('a');
       a.href = resultImage;
-      a.download = `upscaled-${quality}-${selectedFile?.name || 'image.png'}`;
+      const prefix =
+        lastActionMode === 'clean' ? 'cleaned' :
+        lastActionMode === 'upscale' ? `upscaled-${quality}` :
+        `cleaned-upscaled-${quality}`;
+      a.download = `${prefix}-${selectedFile?.name || 'image.png'}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
     }
   };
+
+  const showBrushTool = previewUrl && !resultImage && actionMode !== 'upscale';
+  const qualityDisabled = !previewUrl || actionMode === 'clean';
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-zinc-800">
@@ -365,6 +500,68 @@ function MainApp() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           <div className="lg:col-span-4 space-y-6">
+
+            {/* API Key Section */}
+            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-wider flex items-center gap-2">
+                  <Key className="w-4 h-4" />
+                  API Key
+                </h2>
+                {savedApiKey && (
+                  <span className="flex items-center gap-1 text-xs text-emerald-400 font-medium">
+                    <Check className="w-3.5 h-3.5" />
+                    Key saved
+                  </span>
+                )}
+              </div>
+
+              {savedApiKey ? (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 bg-zinc-800 border border-zinc-700 rounded-xl px-4 py-2.5">
+                    <span className="flex-1 text-sm text-zinc-400 font-mono tracking-widest">
+                      {savedApiKey.slice(0, 6)}{'•'.repeat(Math.min(savedApiKey.length - 6, 20))}
+                    </span>
+                  </div>
+                  <button
+                    onClick={handleClearApiKey}
+                    className="w-full flex items-center justify-center gap-1.5 text-xs text-red-400 hover:text-red-300 font-medium py-2 px-3 rounded-lg hover:bg-red-400/10 transition-colors border border-transparent hover:border-red-900/40"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Clear saved key
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex gap-2">
+                    <input
+                      type={apiKeyVisible ? 'text' : 'password'}
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSaveApiKey()}
+                      placeholder="Paste your Gemini API key..."
+                      className="flex-1 min-w-0 bg-zinc-800 border border-zinc-700 text-white placeholder-zinc-500 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-zinc-500"
+                    />
+                    <button
+                      onClick={handleSaveApiKey}
+                      disabled={!apiKeyInput.trim()}
+                      className="bg-white text-black hover:bg-zinc-200 disabled:bg-zinc-800 disabled:text-zinc-600 font-medium px-3 py-2.5 rounded-xl transition-colors duration-200 text-sm whitespace-nowrap flex items-center gap-1"
+                    >
+                      {apiKeySavedFeedback ? <Check className="w-4 h-4" /> : 'Save'}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setApiKeyVisible(v => !v)}
+                    className="text-xs text-zinc-500 hover:text-zinc-400 transition-colors"
+                  >
+                    {apiKeyVisible ? 'Hide' : 'Show'} key
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Upload Section */}
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
               <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-wider mb-4">
                 1. Upload Image
@@ -409,7 +606,8 @@ function MainApp() {
               </div>
             </div>
 
-            {previewUrl && !resultImage && (
+            {/* Brush Tool — hidden for Upscale Only */}
+            {showBrushTool && (
               <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 transition-opacity duration-300">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-wider flex items-center gap-2">
@@ -442,9 +640,13 @@ function MainApp() {
               </div>
             )}
 
-            <div className={`bg-zinc-900 border border-zinc-800 rounded-2xl p-6 transition-opacity duration-300 ${!previewUrl ? 'opacity-50 pointer-events-none' : ''}`}>
+            {/* Quality Selector — disabled for Clean Only */}
+            <div className={`bg-zinc-900 border border-zinc-800 rounded-2xl p-6 transition-opacity duration-300 ${qualityDisabled ? 'opacity-50 pointer-events-none' : ''}`}>
               <h2 className="text-sm font-medium text-zinc-400 uppercase tracking-wider mb-4">
-                3. Select Quality
+                {showBrushTool ? '3.' : '2.'} Select Quality
+                {actionMode === 'clean' && (
+                  <span className="ml-2 text-xs text-zinc-600 normal-case font-normal">(not used for Clean Only)</span>
+                )}
               </h2>
               <div className="grid grid-cols-3 gap-3">
                 {(['1K', '2K', '4K'] as const).map((q) => (
@@ -462,25 +664,65 @@ function MainApp() {
               </div>
             </div>
 
-            <button
-              onClick={handleProcess}
-              disabled={!previewUrl || isProcessing}
-              className={`w-full py-4 rounded-xl font-medium flex items-center justify-center space-x-2 transition-all
-                ${!previewUrl 
-                  ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed' 
-                  : isProcessing 
-                    ? 'bg-zinc-800 text-white cursor-wait' 
-                    : 'bg-white text-black hover:bg-zinc-200 shadow-[0_0_20px_rgba(255,255,255,0.1)] hover:shadow-[0_0_25px_rgba(255,255,255,0.2)]'}`}
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  <span>Processing...</span>
-                </>
-              ) : (
-                <span>Clean & Upscale</span>
-              )}
-            </button>
+            {/* Action Buttons */}
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={() => { setActionMode('clean'); }}
+                  className={`py-2.5 px-2 rounded-xl text-xs font-medium transition-all border flex flex-col items-center gap-1.5
+                    ${actionMode === 'clean'
+                      ? 'bg-zinc-700 text-white border-zinc-600 shadow-inner'
+                      : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:border-zinc-600 hover:text-white'}`}
+                >
+                  <Scissors className="w-4 h-4" />
+                  Clean Only
+                </button>
+                <button
+                  onClick={() => { setActionMode('upscale'); }}
+                  className={`py-2.5 px-2 rounded-xl text-xs font-medium transition-all border flex flex-col items-center gap-1.5
+                    ${actionMode === 'upscale'
+                      ? 'bg-zinc-700 text-white border-zinc-600 shadow-inner'
+                      : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:border-zinc-600 hover:text-white'}`}
+                >
+                  <Wand2 className="w-4 h-4" />
+                  Upscale Only
+                </button>
+                <button
+                  onClick={() => { setActionMode('both'); }}
+                  className={`py-2.5 px-2 rounded-xl text-xs font-medium transition-all border flex flex-col items-center gap-1.5
+                    ${actionMode === 'both'
+                      ? 'bg-zinc-700 text-white border-zinc-600 shadow-inner'
+                      : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:border-zinc-600 hover:text-white'}`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Clean & Upscale
+                </button>
+              </div>
+
+              <button
+                onClick={() => handleProcess(actionMode)}
+                disabled={!previewUrl || isProcessing}
+                className={`w-full py-4 rounded-xl font-medium flex items-center justify-center space-x-2 transition-all
+                  ${!previewUrl 
+                    ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed' 
+                    : isProcessing 
+                      ? 'bg-zinc-800 text-white cursor-wait' 
+                      : 'bg-white text-black hover:bg-zinc-200 shadow-[0_0_20px_rgba(255,255,255,0.1)] hover:shadow-[0_0_25px_rgba(255,255,255,0.2)]'}`}
+              >
+                {isProcessing ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Processing...</span>
+                  </>
+                ) : (
+                  <>
+                    {actionMode === 'clean' && <><Scissors className="w-4 h-4" /><span>Clean Only</span></>}
+                    {actionMode === 'upscale' && <><Wand2 className="w-4 h-4" /><span>Upscale Only</span></>}
+                    {actionMode === 'both' && <><Sparkles className="w-4 h-4" /><span>Clean & Upscale</span></>}
+                  </>
+                )}
+              </button>
+            </div>
 
             {error && (
               <div className="bg-red-950/50 border border-red-900/50 rounded-xl p-4 flex items-start space-x-3 text-red-400 text-sm">
@@ -519,12 +761,16 @@ function MainApp() {
                 {isProcessing ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/80 backdrop-blur-sm z-10">
                     <Loader2 className="w-10 h-10 text-white animate-spin mb-4" />
-                    <p className="text-zinc-300 font-medium animate-pulse">Enhancing image...</p>
+                    <p className="text-zinc-300 font-medium animate-pulse">
+                      {lastActionMode === 'clean' ? 'Removing watermarks...' :
+                       lastActionMode === 'upscale' ? 'Upscaling image...' :
+                       'Enhancing image...'}
+                    </p>
                     <p className="text-zinc-500 text-sm mt-2">This may take a few moments</p>
                   </div>
                 ) : null}
 
-                {isHoveringCanvas && !resultImage && previewUrl && (
+                {isHoveringCanvas && !resultImage && previewUrl && actionMode !== 'upscale' && (
                   <div
                     ref={cursorRef}
                     className="fixed rounded-full border-2 border-white bg-red-500/30 pointer-events-none z-50 transform -translate-x-1/2 -translate-y-1/2"
@@ -544,15 +790,15 @@ function MainApp() {
                   />
                 ) : previewUrl ? (
                   <div
-                    className="relative flex items-center justify-center w-full h-full overflow-hidden cursor-none"
+                    className={`relative flex items-center justify-center w-full h-full overflow-hidden ${actionMode !== 'upscale' ? 'cursor-none' : 'cursor-default'}`}
                     onMouseEnter={() => setIsHoveringCanvas(true)}
                     onMouseLeave={() => {
                       setIsHoveringCanvas(false);
                       stopDrawing();
                     }}
                     onMouseMove={handleMouseMove}
-                    onMouseDown={startDrawing}
-                    onMouseUp={stopDrawing}
+                    onMouseDown={actionMode !== 'upscale' ? startDrawing : undefined}
+                    onMouseUp={actionMode !== 'upscale' ? stopDrawing : undefined}
                   >
                     <div
                       className="relative"
